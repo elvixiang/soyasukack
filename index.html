@@ -4423,7 +4423,7 @@ window.sjSwitch=sjSwitch;
 
 // ---------- REKAP BARANG TERKIRIM ----------
 // "Dari tanggal sekian sampai sekian, PUMPKIN PASTE sudah terkirim berapa?"
-var SJR={from:null,to:null,store:'',data:null,q:''};
+var SJR={from:null,to:null,store:'',item:'',data:null};
 
 function sjRenderRekap(){
   var box=document.getElementById('sj-body'); if(!box) return;
@@ -4441,6 +4441,9 @@ function sjRenderRekap(){
         '<option value="">Semua cabang</option>'+
         SJ.stores.map(function(st){return '<option value="'+mEsc(st.name)+'"'+(SJR.store===st.name?' selected':'')+'>'+mEsc(st.name)+'</option>';}).join('')+
       '</select></div>'+
+      '<div class="fg full"><label>Barang</label><select class="fi2" id="sjr-item" onchange="sjRekapPickItem(this.value)">'+
+        '<option value="">Semua barang</option>'+sjrItemOpts(SJR.item)+
+      '</select></div>'+
     '</div>'+
     '<div class="row-actions" style="margin-top:4px"><button class="save-btn" id="sjr-go" onclick="sjRekapGo()">🔍 Tampilkan</button></div>'+
   '</div><div id="sjr-out"></div>';
@@ -4451,9 +4454,10 @@ async function sjRekapGo(){
   var from=(document.getElementById('sjr-from')||{}).value;
   var to=(document.getElementById('sjr-to')||{}).value;
   var store=(document.getElementById('sjr-store')||{}).value||'';
+  var item=(document.getElementById('sjr-item')||{}).value||'';
   if(!from||!to) return;
   if(from>to){ var t=from; from=to; to=t; }
-  SJR.from=from; SJR.to=to; SJR.store=store; SJR.q='';
+  SJR.from=from; SJR.to=to; SJR.store=store; SJR.item=item;
   var out=document.getElementById('sjr-out'); if(out) out.innerHTML=LOADING;
   var btn=document.getElementById('sjr-go'); if(btn){btn.disabled=true;btn.textContent='Menghitung...';}
   try{
@@ -4476,10 +4480,26 @@ function sjrQty(n,unit){
   return txt;
 }
 
-function sjRekapFilter(v){ SJR.q=v; sjRekapDraw(true); }
-window.sjRekapFilter=sjRekapFilter;
+// Daftar barang untuk dropdown, dikelompokkan per kategori — sama isinya
+// dengan daftar di form Surat Jalan.
+function sjrItemOpts(sel){
+  var groups=[], gi={};
+  (SJ.items||[]).forEach(function(it){
+    if(gi[it.ctg]===undefined){ gi[it.ctg]=groups.length; groups.push({ctg:it.ctg,rows:[]}); }
+    groups[gi[it.ctg]].rows.push(it);
+  });
+  return groups.map(function(g){
+    return '<optgroup label="'+mEsc(g.ctg)+'">'+g.rows.map(function(it){
+      return '<option value="'+mEsc(it.name)+'"'+(sel===it.name?' selected':'')+'>'+mEsc(it.name)+'</option>';
+    }).join('')+'</optgroup>';
+  }).join('');
+}
 
-function sjRekapDraw(keepFocus){
+// Ganti barang langsung menyaring hasil yang sudah ada — tidak perlu tembak server lagi.
+function sjRekapPickItem(v){ SJR.item=v; if(SJR.data) sjRekapDraw(); }
+window.sjRekapPickItem=sjRekapPickItem;
+
+function sjRekapDraw(){
   var out=document.getElementById('sjr-out'); if(!out||!SJR.data) return;
   var d=SJR.data;
   if(!d.rows.length){
@@ -4487,8 +4507,15 @@ function sjRekapDraw(keepFocus){
       '<span style="font-size:12px">Surat jalan yang dibatalkan tidak dihitung.</span></div></div>';
     return;
   }
-  var q=(SJR.q||'').trim().toLowerCase();
-  var rows=d.rows.filter(function(x){ return !q||String(x.name).toLowerCase().indexOf(q)>=0; });
+  var pick=String(SJR.item||'');
+  var rows=pick?d.rows.filter(function(x){ return x.name===pick; }):d.rows;
+  // satu barang dipilih tapi memang tidak pernah terkirim di rentang itu
+  if(pick&&!rows.length){
+    out.innerHTML='<div class="card"><div class="empty" style="padding:26px"><div class="ei">📭</div>'+
+      '<div><b>'+mEsc(pick)+'</b> tidak terkirim sama sekali<br>'+fmtDateShort(d.from)+' – '+fmtDateShort(d.to)+
+      (SJR.store?(' · '+mEsc(SJR.store)):'')+'</div></div></div>';
+    return;
+  }
   var multi=d.stores.length>1&&!SJR.store;
   var head='<tr><th>Barang</th>'+
     (multi?d.stores.map(function(st){return '<th style="text-align:right">'+mEsc(st)+'</th>';}).join(''):'')+
@@ -4511,14 +4538,18 @@ function sjRekapDraw(keepFocus){
       (SJR.store?(' · '+mEsc(SJR.store)):' · semua cabang')+
       ' · dari <b style="color:var(--brown-deep)">'+d.sj_count+' surat jalan</b>'+
       '<br>Kolom <b>SJ</b> = barang itu muncul di berapa surat jalan. Yang dibatalkan tidak dihitung.</div>'+
-    '<input class="fi2" id="sjr-q" placeholder="🔍 Cari barang (mis. pumpkin)" value="'+mEsc(SJR.q||'')+'" oninput="sjRekapFilter(this.value)" style="margin-bottom:10px">'+
+    (pick&&rows.length===1
+      ? '<div style="background:var(--surface2);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:12px;text-align:center">'+
+        '<div style="font-size:13px;color:var(--brown-soft)">'+mEsc(rows[0].name)+'</div>'+
+        '<div style="font-size:21px;font-weight:800;color:var(--brown-deep);margin-top:4px">'+sjrQty(rows[0].total,rows[0].unit)+'</div>'+
+        '<div style="font-size:12px;color:var(--brown-soft);margin-top:4px">dari '+rows[0].sj_count+' surat jalan</div></div>'
+      : '')+
     (rows.length
       ? '<div class="tbl-wrap" style="overflow-x:auto;-webkit-overflow-scrolling:touch"><table class="tbl" style="min-width:'+(multi?620:420)+'px">'+
         '<thead>'+head+'</thead><tbody>'+body+'</tbody></table></div>'+
-        '<div style="font-size:12px;color:var(--brown-soft);margin-top:10px">'+rows.length+' barang'+(q?(' cocok dari '+d.rows.length):'')+'</div>'
-      : '<div class="empty" style="padding:22px"><div class="ei">🔍</div><div>Tidak ada barang yang cocok.</div></div>')+
+        '<div style="font-size:12px;color:var(--brown-soft);margin-top:10px">'+rows.length+' barang'+(pick?(' dari '+d.rows.length+' yang terkirim'):'')+'</div>'
+      : '')+
   '</div>';
-  if(keepFocus){ var el=document.getElementById('sjr-q'); if(el){ el.focus(); el.setSelectionRange(el.value.length,el.value.length); } }
 }
 
 
