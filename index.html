@@ -1314,16 +1314,67 @@ async function renderSO(c){
     return;
   }
   SO_ITEMS=soItems.map(function(it){return{name:it.name,unit:it.unit,fullPax:it.fullPax};});
-  // Data SO yang sudah tersimpan hari ini → {nama: qty}
+  window._soDate=S.today;
   var saved={}; var hasData=false;
   ((sd&&sd.soToday)||[]).forEach(function(row){ saved[String(row[1]).trim()]=row[3]; hasData=true; });
   window._soSaved=saved; window._soLocked=hasData; // kalau sudah ada data → mulai terkunci
-  renderSOTable(soItems);
+  renderSOTable(SO_ITEMS);
 }
+
+// Ganti tanggal. HARI INI boleh diisi/diubah; tanggal sebelumnya HANYA bisa dilihat.
+async function soPickDate(d){
+  if(!d) return;
+  if(d>S.today) d=S.today;                 // masa depan tidak ada datanya
+  window._soDate=d;
+  var c=document.getElementById('content'); if(c) c.innerHTML=LOADING;
+  try{
+    if(d===S.today){
+      var sd=await loadStoreData(S.store,null,true);
+      var saved={}, has=false;
+      ((sd&&sd.soToday)||[]).forEach(function(r){ saved[String(r[1]).trim()]=r[3]; has=true; });
+      window._soSaved=saved; window._soLocked=has;
+    } else {
+      var r=await api({action:'getSO',token:S.token,store:S.store,date:d});
+      if(!r.ok){ window._soSaved={}; window._soLocked=true; renderSOTable(SO_ITEMS);
+                 var m=document.getElementById('so-msg'); if(m){m.textContent='❌ '+(r.error||'Error');m.className='save-msg err';} return; }
+      window._soSaved=r.saved||{}; window._soLocked=true;
+    }
+  }catch(e){
+    window._soSaved={}; window._soLocked=true; renderSOTable(SO_ITEMS);
+    var m2=document.getElementById('so-msg'); if(m2){m2.textContent='❌ '+e.message;m2.className='save-msg err';} return;
+  }
+  renderSOTable(SO_ITEMS);
+}
+window.soPickDate=soPickDate;
 
 function renderSOTable(soItems){
   var c=document.getElementById('content');
-  var saved=window._soSaved||{}; var locked=window._soLocked;
+  var saved=window._soSaved||{}, locked=window._soLocked;
+  var date=window._soDate||S.today;
+  var viewOnly=(date!==S.today);           // tanggal lalu = baca saja
+
+  var dateField='<div class="form-grid"><div class="fg"><label>Tanggal SO</label>'+
+    '<input class="fi2" type="date" id="so-date" value="'+date+'" max="'+S.today+'" onchange="soPickDate(this.value)"></div></div>';
+
+  if(viewOnly){
+    var isi=soItems.filter(function(it){ var v=saved[String(it.name).trim()]; return v!==undefined&&v!==''&&v!==null; });
+    var body = isi.length
+      ? '<div class="tbl-wrap" style="overflow-x:auto;-webkit-overflow-scrolling:touch"><table class="tbl" id="so-tbl" style="min-width:380px">'+
+        '<thead><tr><th>#</th><th>Nama Bahan</th><th style="text-align:right">Total</th></tr></thead><tbody>'+
+        isi.map(function(it,i){
+          return '<tr><td style="color:var(--brown-soft);font-size:12px">'+(i+1)+'</td>'+
+            '<td style="font-weight:600">'+mEsc(it.name)+'</td>'+
+            '<td style="text-align:right;font-weight:700;white-space:nowrap">'+(Number(saved[String(it.name).trim()])||0).toLocaleString('id-ID')+' '+mEsc(it.unit||'')+'</td></tr>';
+        }).join('')+'</tbody></table></div>'
+      : '<div class="empty" style="padding:26px"><div class="ei">🗓️</div><div>Belum ada data Stock Opname di tanggal ini.</div></div>';
+    c.innerHTML='<div class="card">'+
+      '<div class="card-title">📦 Stock Opname — Central Kitchen</div>'+dateField+
+      '<div style="margin-top:12px"><div style="font-size:12.5px;color:var(--brown-soft);background:var(--surface2);border-radius:8px;padding:9px 12px;margin-bottom:12px">👁️ Data tanggal lalu — <b>hanya bisa dilihat</b>, tidak bisa diubah. Pilih tanggal hari ini kalau mau input.</div></div>'+
+      body+
+      '<div class="row-actions"><button class="ftab" style="padding:9px 16px" onclick="soPickDate(S.today)">↩️ Kembali ke hari ini</button><div id="so-msg" class="save-msg"></div></div></div>';
+    return;
+  }
+
   var rowsHtml=soItems.map(function(it,i){
     var val=saved[it.name.trim()];
     var hasVal=(val!==undefined&&val!==''&&val!==null);
@@ -1357,7 +1408,7 @@ function renderSOTable(soItems){
     : '<div style="font-size:12.5px;color:var(--brown-soft);background:var(--surface2);border-radius:8px;padding:9px 12px;margin-bottom:12px;line-height:1.55"><b>Pack</b> = bungkus utuh · <b>Ceceran</b> = sisa lepasan (satuan dasar) · <b>Total</b> dihitung otomatis = pack×isi + ceceran. Lalu klik Simpan.</div>';
   c.innerHTML='<div class="card">'+
   '<div class="card-title">📦 Stock Opname — '+'Central Kitchen'+'</div>'+
-  '<div class="form-grid"><div class="fg"><label>Tanggal SO</label><input class="fi2" type="date" value="'+S.today+'" readonly></div></div>'+
+  dateField+
   '<div style="margin-top:12px">'+statusNote+'</div>'+
   '<div class="tbl-wrap" style="overflow-x:auto;-webkit-overflow-scrolling:touch"><table class="tbl" id="so-tbl" style="min-width:540px">'+
   '<thead><tr><th>#</th><th>Nama Bahan</th><th style="text-align:center">Pack</th><th style="text-align:center">Ceceran</th><th style="text-align:right">Total</th></tr></thead>'+
@@ -1365,7 +1416,6 @@ function renderSOTable(soItems){
   '<div class="row-actions">'+actionBtn+'<div id="so-msg" class="save-msg"></div></div></div>';
 }
 
-// Live-hitung total gramasi per baris SO = pack×isi/pack + ceceran.
 function soCalc(i){
   var it=SO_ITEMS[i]; if(!it) return;
   var fp=Number(it.fullPax)||0;
@@ -1425,6 +1475,7 @@ async function renderSOWIP(c){
     return;
   }
   SOW_ITEMS=items.map(function(it){return{name:it.name,unit:it.unit,fullPax:it.fullPax};});
+  window._sowDate=S.today;
   var saved={}, hasData=false;
   ((sd&&sd.sowipToday)||[]).forEach(function(row){ saved[String(row[1]).trim()]=row[3]; hasData=true; });
   window._sowSaved=saved; window._sowLocked=hasData;   // sudah ada data → mulai terkunci
@@ -1432,9 +1483,60 @@ async function renderSOWIP(c){
 }
 window.renderSOWIP=renderSOWIP;
 
+// Ganti tanggal. HARI INI boleh diisi/diubah; tanggal sebelumnya HANYA bisa dilihat.
+async function sowPickDate(d){
+  if(!d) return;
+  if(d>S.today) d=S.today;
+  window._sowDate=d;
+  var c=document.getElementById('content'); if(c) c.innerHTML=LOADING;
+  try{
+    if(d===S.today){
+      var sd=await loadStoreData(S.store,null,true);
+      var saved={}, has=false;
+      ((sd&&sd.sowipToday)||[]).forEach(function(r){ saved[String(r[1]).trim()]=r[3]; has=true; });
+      window._sowSaved=saved; window._sowLocked=has;
+    } else {
+      var r=await api({action:'getSOWIP',token:S.token,store:S.store,date:d});
+      if(!r.ok){ window._sowSaved={}; window._sowLocked=true; renderSOWIPTable(SOW_ITEMS);
+                 var m=document.getElementById('sow-msg'); if(m){m.textContent='❌ '+(r.error||'Error');m.className='save-msg err';} return; }
+      window._sowSaved=r.saved||{}; window._sowLocked=true;
+    }
+  }catch(e){
+    window._sowSaved={}; window._sowLocked=true; renderSOWIPTable(SOW_ITEMS);
+    var m2=document.getElementById('sow-msg'); if(m2){m2.textContent='❌ '+e.message;m2.className='save-msg err';} return;
+  }
+  renderSOWIPTable(SOW_ITEMS);
+}
+window.sowPickDate=sowPickDate;
+
 function renderSOWIPTable(items){
   var c=document.getElementById('content');
   var saved=window._sowSaved||{}, locked=window._sowLocked;
+  var date=window._sowDate||S.today;
+  var viewOnly=(date!==S.today);
+
+  var dateField='<div class="form-grid"><div class="fg"><label>Tanggal SO</label>'+
+    '<input class="fi2" type="date" id="sow-date" value="'+date+'" max="'+S.today+'" onchange="sowPickDate(this.value)"></div></div>';
+
+  if(viewOnly){
+    var isi=items.filter(function(it){ var v=saved[String(it.name).trim()]; return v!==undefined&&v!==''&&v!==null; });
+    var body = isi.length
+      ? '<div class="tbl-wrap" style="overflow-x:auto;-webkit-overflow-scrolling:touch"><table class="tbl" id="sow-tbl" style="min-width:380px">'+
+        '<thead><tr><th>#</th><th>Nama Barang</th><th style="text-align:right">Total</th></tr></thead><tbody>'+
+        isi.map(function(it,i){
+          return '<tr><td style="color:var(--brown-soft);font-size:12px">'+(i+1)+'</td>'+
+            '<td style="font-weight:600">'+mEsc(it.name)+'</td>'+
+            '<td style="text-align:right;font-weight:700;white-space:nowrap">'+(Number(saved[String(it.name).trim()])||0).toLocaleString('id-ID')+' '+mEsc(it.unit||'')+'</td></tr>';
+        }).join('')+'</tbody></table></div>'
+      : '<div class="empty" style="padding:26px"><div class="ei">🗓️</div><div>Belum ada data SO WIP di tanggal ini.</div></div>';
+    c.innerHTML='<div class="card">'+
+      '<div class="card-title">🧊 SO WIP — Barang Setengah Jadi</div>'+dateField+
+      '<div style="margin-top:12px"><div style="font-size:12.5px;color:var(--brown-soft);background:var(--surface2);border-radius:8px;padding:9px 12px;margin-bottom:12px">👁️ Data tanggal lalu — <b>hanya bisa dilihat</b>, tidak bisa diubah. Pilih tanggal hari ini kalau mau input.</div></div>'+
+      body+
+      '<div class="row-actions"><button class="ftab" style="padding:9px 16px" onclick="sowPickDate(S.today)">↩️ Kembali ke hari ini</button><div id="sow-msg" class="save-msg"></div></div></div>';
+    return;
+  }
+
   var rowsHtml=items.map(function(it,i){
     var val=saved[String(it.name).trim()];
     var hasVal=(val!==undefined&&val!==''&&val!==null);
@@ -1465,7 +1567,7 @@ function renderSOWIPTable(items){
     : '<div style="font-size:12.5px;color:var(--brown-soft);background:var(--surface2);border-radius:8px;padding:9px 12px;margin-bottom:12px;line-height:1.55"><b>Pack</b> = bungkus utuh · <b>Ceceran</b> = sisa lepasan (satuan dasar) · <b>Total</b> dihitung otomatis = pack×isi + ceceran. Lalu klik Simpan.</div>';
   c.innerHTML='<div class="card">'+
   '<div class="card-title">🧊 SO WIP — Barang Setengah Jadi</div>'+
-  '<div class="form-grid"><div class="fg"><label>Tanggal SO</label><input class="fi2" type="date" value="'+S.today+'" readonly></div></div>'+
+  dateField+
   '<div style="margin-top:12px">'+statusNote+'</div>'+
   '<div class="tbl-wrap" style="overflow-x:auto;-webkit-overflow-scrolling:touch"><table class="tbl" id="sow-tbl" style="min-width:540px">'+
   '<thead><tr><th>#</th><th>Nama Barang</th><th style="text-align:center">Pack</th><th style="text-align:center">Ceceran</th><th style="text-align:right">Total</th></tr></thead>'+
@@ -4313,11 +4415,112 @@ function sjSwitch(t){
     var a=SJ.tab===id;
     return '<button onclick="sjSwitch(\''+id+'\')" style="flex:1;padding:9px 4px;border:1.5px solid '+(a?'var(--brown-deep)':'var(--line)')+';background:'+(a?'var(--brown-deep)':'var(--surface)')+';color:'+(a?'#fff':'var(--brown-deep)')+';border-radius:10px;font-family:inherit;font-size:12.5px;font-weight:700;cursor:pointer">'+lbl+'</button>';
   }
-  el.innerHTML='<div style="display:flex;gap:8px;margin-bottom:14px">'+
-    pill('form',SJ.editNo?'✏️ Edit Surat Jalan':'📄 Buat Surat Jalan')+pill('list','📚 Riwayat Surat Jalan')+'</div>';
-  if(t==='form') sjRenderForm(); else sjRenderList();
+  el.innerHTML='<div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap">'+
+    pill('form',SJ.editNo?'✏️ Edit':'📄 Buat')+pill('list','📚 Riwayat')+pill('rekap','📊 Rekap Barang')+'</div>';
+  if(t==='form') sjRenderForm(); else if(t==='rekap') sjRenderRekap(); else sjRenderList();
 }
 window.sjSwitch=sjSwitch;
+
+// ---------- REKAP BARANG TERKIRIM ----------
+// "Dari tanggal sekian sampai sekian, PUMPKIN PASTE sudah terkirim berapa?"
+var SJR={from:null,to:null,store:'',data:null,q:''};
+
+function sjRenderRekap(){
+  var box=document.getElementById('sj-body'); if(!box) return;
+  if(!SJR.from){                       // default: 1 bulan terakhir
+    var d=new Date(S.today+'T00:00:00');
+    SJR.to=S.today;
+    d.setDate(d.getDate()-29); SJR.from=d.toISOString().slice(0,10);
+  }
+  box.innerHTML='<div class="card">'+
+    '<div class="card-title">📊 Rekap Barang Terkirim</div>'+
+    '<div class="form-grid">'+
+      '<div class="fg"><label>Dari Tanggal</label><input class="fi2" type="date" id="sjr-from" value="'+SJR.from+'" max="'+S.today+'"></div>'+
+      '<div class="fg"><label>Sampai Tanggal</label><input class="fi2" type="date" id="sjr-to" value="'+SJR.to+'" max="'+S.today+'"></div>'+
+      '<div class="fg full"><label>Cabang</label><select class="fi2" id="sjr-store">'+
+        '<option value="">Semua cabang</option>'+
+        SJ.stores.map(function(st){return '<option value="'+mEsc(st.name)+'"'+(SJR.store===st.name?' selected':'')+'>'+mEsc(st.name)+'</option>';}).join('')+
+      '</select></div>'+
+    '</div>'+
+    '<div class="row-actions" style="margin-top:4px"><button class="save-btn" id="sjr-go" onclick="sjRekapGo()">🔍 Tampilkan</button></div>'+
+  '</div><div id="sjr-out"></div>';
+  if(SJR.data) sjRekapDraw();
+}
+
+async function sjRekapGo(){
+  var from=(document.getElementById('sjr-from')||{}).value;
+  var to=(document.getElementById('sjr-to')||{}).value;
+  var store=(document.getElementById('sjr-store')||{}).value||'';
+  if(!from||!to) return;
+  if(from>to){ var t=from; from=to; to=t; }
+  SJR.from=from; SJR.to=to; SJR.store=store; SJR.q='';
+  var out=document.getElementById('sjr-out'); if(out) out.innerHTML=LOADING;
+  var btn=document.getElementById('sjr-go'); if(btn){btn.disabled=true;btn.textContent='Menghitung...';}
+  try{
+    var r=await api({action:'getSJRekap',token:S.token,store:S.store,from:from,to:to,store_name:store});
+    SJR.data = r.ok ? r : null;
+    if(!r.ok&&out) out.innerHTML='<div class="empty"><div class="ei">❌</div><div>'+mEsc(r.error||'Error')+'</div></div>';
+  }catch(e){ if(out) out.innerHTML='<div class="empty"><div class="ei">❌</div><div>'+mEsc(e.message)+'</div></div>'; }
+  if(btn){btn.disabled=false;btn.textContent='🔍 Tampilkan';}
+  if(SJR.data) sjRekapDraw();
+}
+window.sjRekapGo=sjRekapGo;
+
+// gram → tambahan "(x kg)" biar gampang dibaca; satuan lain apa adanya
+function sjrQty(n,unit){
+  var u=String(unit||'').trim().toUpperCase();
+  var txt=fmtNum(n)+' '+mEsc(unit||'');
+  if((u==='GRAM'||u==='GR'||u==='G')&&n>=1000){
+    txt+=' <span style="font-weight:400;color:var(--brown-soft)">('+ (Math.round(n/1000*100)/100).toLocaleString('id-ID') +' kg)</span>';
+  }
+  return txt;
+}
+
+function sjRekapFilter(v){ SJR.q=v; sjRekapDraw(true); }
+window.sjRekapFilter=sjRekapFilter;
+
+function sjRekapDraw(keepFocus){
+  var out=document.getElementById('sjr-out'); if(!out||!SJR.data) return;
+  var d=SJR.data;
+  if(!d.rows.length){
+    out.innerHTML='<div class="empty"><div class="ei">🗓️</div><div>Tidak ada barang terkirim di rentang ini.<br>'+
+      '<span style="font-size:12px">Surat jalan yang dibatalkan tidak dihitung.</span></div></div>';
+    return;
+  }
+  var q=(SJR.q||'').trim().toLowerCase();
+  var rows=d.rows.filter(function(x){ return !q||String(x.name).toLowerCase().indexOf(q)>=0; });
+  var multi=d.stores.length>1&&!SJR.store;
+  var head='<tr><th>Barang</th>'+
+    (multi?d.stores.map(function(st){return '<th style="text-align:right">'+mEsc(st)+'</th>';}).join(''):'')+
+    '<th style="text-align:right">Total</th><th style="text-align:right">SJ</th></tr>';
+  var body=rows.map(function(x){
+    return '<tr>'+
+      '<td style="font-weight:600">'+mEsc(x.name)+
+        (x.ctg?'<div style="font-size:11px;color:var(--brown-soft);font-weight:400">'+mEsc(x.ctg)+'</div>':'')+'</td>'+
+      (multi?d.stores.map(function(st){
+        var v=x.per_store[st]||0;
+        return '<td style="text-align:right;white-space:nowrap">'+(v?sjrQty(v,x.unit):'<span style="color:var(--line)">—</span>')+'</td>';
+      }).join(''):'')+
+      '<td style="text-align:right;font-weight:700;white-space:nowrap">'+sjrQty(x.total,x.unit)+'</td>'+
+      '<td style="text-align:right;color:var(--brown-soft);font-size:12px">'+x.sj_count+'</td>'+
+    '</tr>';
+  }).join('');
+  out.innerHTML='<div class="card">'+
+    '<div style="font-size:12.5px;color:var(--brown-soft);background:var(--surface2);border-radius:8px;padding:9px 12px;margin-bottom:12px;line-height:1.6">'+
+      '<b style="color:var(--brown-deep)">'+fmtDateShort(d.from)+' – '+fmtDateShort(d.to)+'</b>'+
+      (SJR.store?(' · '+mEsc(SJR.store)):' · semua cabang')+
+      ' · dari <b style="color:var(--brown-deep)">'+d.sj_count+' surat jalan</b>'+
+      '<br>Kolom <b>SJ</b> = barang itu muncul di berapa surat jalan. Yang dibatalkan tidak dihitung.</div>'+
+    '<input class="fi2" id="sjr-q" placeholder="🔍 Cari barang (mis. pumpkin)" value="'+mEsc(SJR.q||'')+'" oninput="sjRekapFilter(this.value)" style="margin-bottom:10px">'+
+    (rows.length
+      ? '<div class="tbl-wrap" style="overflow-x:auto;-webkit-overflow-scrolling:touch"><table class="tbl" style="min-width:'+(multi?620:420)+'px">'+
+        '<thead>'+head+'</thead><tbody>'+body+'</tbody></table></div>'+
+        '<div style="font-size:12px;color:var(--brown-soft);margin-top:10px">'+rows.length+' barang'+(q?(' cocok dari '+d.rows.length):'')+'</div>'
+      : '<div class="empty" style="padding:22px"><div class="ei">🔍</div><div>Tidak ada barang yang cocok.</div></div>')+
+  '</div>';
+  if(keepFocus){ var el=document.getElementById('sjr-q'); if(el){ el.focus(); el.setSelectionRange(el.value.length,el.value.length); } }
+}
+
 
 function sjNew(){ SJ.rows=[]; SJ._po=null; SJ.editNo=null; SJ.saved=null; SJ._store=null; SJ._date=null; SJ._notes=''; sjSwitch('form'); }
 window.sjNew=sjNew;
