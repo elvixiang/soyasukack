@@ -4567,7 +4567,11 @@ function sjRenderForm(){
       '<div style="font-size:12.5px;line-height:1.7">✉️ Dibuat dari <b>order '+mEsc(SJ._po.order_id)+'</b> · '+mEsc(SJ._po.store)+
       '<br><span style="color:var(--brown-soft)">Jumlah pack sudah diisi sesuai pesanan — ubah dulu kalau yang dikirim beda. '+
       'Order di app toko ditandai <b>Diproses</b> begitu surat jalan ini disimpan.</span>'+
-      '<br><span style="text-decoration:underline;cursor:pointer" onclick="sjUnlinkPO()">Lepas dari order ini</span></div></div>':'')+
+      ((SJ._po.warn&&SJ._po.warn.length)
+        ? '<div style="margin-top:8px;background:#FFF0EE;border:1px solid #F0C9C2;border-radius:8px;padding:8px 10px">'+
+          '⚠️ Barang ini sudah pernah dikirim belakangan ini: <b>'+SJ._po.warn.map(function(x){return mEsc(x.name);}).join(', ')+
+          '</b>. Pastikan ini bukan kiriman yang sama.</div>' : '')+
+      '<br><span style="text-decoration:underline;cursor:pointer" onclick="sjUnlinkPO()">Surat jalan ini bukan untuk order tsb — putuskan tautannya</span></div></div>':'')+
     '<div class="card">'+
     (SJ.editNo?'<div style="font-size:12.5px;background:#FEF6E8;border:1px solid #F1D9A8;border-radius:8px;padding:9px 12px;margin-bottom:12px">✏️ Mengedit <b>'+mEsc(SJ.editNo)+'</b> — nomor surat jalan tetap. <span style="text-decoration:underline;cursor:pointer" onclick="sjNew()">Batal edit</span></div>':'')+
     '<div class="form-grid">'+
@@ -4592,7 +4596,10 @@ function sjRenderForm(){
 }
 
 function sjUnlinkPO(){
-  if(!confirm('Lepas surat jalan ini dari order toko?\n\nOrder di app toko tidak akan ditandai Diproses.')) return;
+  if(!confirm('Putuskan tautan surat jalan ini dari order toko?\n\n'+
+    'Surat jalan tetap dibuat seperti biasa, TAPI ordernya TIDAK ditandai Diproses '+
+    'dan TETAP ada di daftar Order Baru.\n\n'+
+    'Kalau maksudmu membuang ordernya, batalkan ini — pakai tombol Arsipkan di halaman Order dari Store.')) return;
   SJ._po=null; sjRenderForm();
 }
 window.sjUnlinkPO=sjUnlinkPO;
@@ -4979,8 +4986,8 @@ function ckoSwitch(st){
     var a=CKO.tab===id;
     return '<button onclick="ckoSwitch(\''+id+'\')" style="flex:1;padding:9px 4px;border:1.5px solid '+(a?'var(--brown-deep)':'var(--line)')+';background:'+(a?'var(--brown-deep)':'var(--surface)')+';color:'+(a?'#fff':'var(--brown-deep)')+';border-radius:10px;font-family:inherit;font-size:12.5px;font-weight:700;cursor:pointer">'+lbl+'</button>';
   }
-  el.innerHTML='<div style="display:flex;gap:8px;margin-bottom:14px">'+
-    pill('Baru','📨 Order Baru')+pill('Diproses','✅ Sudah Diproses')+'</div>';
+  el.innerHTML='<div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap">'+
+    pill('Baru','📨 Order Baru')+pill('Diproses','✅ Sudah Diproses')+pill('Arsip','🗄️ Diarsipkan')+'</div>';
   ckoLoad();
 }
 window.ckoSwitch=ckoSwitch;
@@ -4994,8 +5001,10 @@ async function ckoLoad(){
     CKO.list=r.data||[];
   }catch(e){ box.innerHTML='<div class="empty"><div class="ei">❌</div><div>'+mEsc(e.message)+'</div></div>'; return; }
   if(!CKO.list.length){
-    box.innerHTML='<div class="empty"><div class="ei">'+(CKO.tab==='Baru'?'📭':'🗂️')+'</div><div>'+
-      (CKO.tab==='Baru'?'Belum ada order baru dari store.':'Belum ada order yang diproses.')+'</div></div>';
+    var kosong={Baru:['📭','Belum ada order baru dari store.'],
+                Diproses:['🗂️','Belum ada order yang diproses.'],
+                Arsip:['🗄️','Belum ada order yang diarsipkan.']}[CKO.tab]||['🗂️','Kosong.'];
+    box.innerHTML='<div class="empty"><div class="ei">'+kosong[0]+'</div><div>'+kosong[1]+'</div></div>';
     return;
   }
   box.innerHTML=CKO.list.map(function(o,i){
@@ -5009,7 +5018,14 @@ async function ckoLoad(){
       '<div style="font-size:12.5px;color:var(--brown-deep);margin-top:9px"><b>'+o.item_count+' barang</b>'+
         (o.preview&&o.preview.length?(' · <span style="color:var(--brown-soft)">'+o.preview.map(mEsc).join(', ')+(o.item_count>o.preview.length?', …':'')+'</span>'):'')+'</div>'+
       (baru
-        ? '<button class="save-btn" style="width:100%;margin-top:12px" onclick="ckoProses('+i+')">📄 Buat Surat Jalan</button>'
+        ? '<button class="save-btn" style="width:100%;margin-top:12px" onclick="ckoProses('+i+')">📄 Buat Surat Jalan</button>'+
+          '<button type="button" onclick="ckoArsipForm('+i+')" style="width:100%;margin-top:8px;padding:9px;border:1.5px solid var(--line);background:var(--surface);color:var(--brown-soft);border-radius:10px;font-family:inherit;font-size:12.5px;font-weight:700;cursor:pointer">🗄️ Arsipkan — tidak perlu dikirim</button>'
+        : CKO.tab==='Arsip'
+        ? '<div style="font-size:12px;color:var(--brown-soft);margin-top:9px;line-height:1.7;background:var(--surface2);border-radius:8px;padding:9px 12px">'+
+            '🗄️ <b style="color:var(--brown-deep)">'+mEsc((o.arsip&&o.arsip.reason)||'-')+'</b>'+
+            ((o.arsip&&o.arsip.note)?('<br>'+mEsc(o.arsip.note)):'')+
+            '<br>oleh '+mEsc((o.arsip&&o.arsip.by)||'-')+' · '+mEsc((o.arsip&&o.arsip.at)||'')+'</div>'+
+          '<button type="button" onclick="ckoUnarsip('+i+')" style="width:100%;margin-top:8px;padding:9px;border:1.5px solid var(--line);background:var(--surface);color:var(--brown-deep);border-radius:10px;font-family:inherit;font-size:12.5px;font-weight:700;cursor:pointer">↩️ Kembalikan ke Order Baru</button>'
         : '<div style="font-size:12px;color:var(--brown-soft);margin-top:9px;line-height:1.7">Surat jalan: <b style="color:var(--brown-deep)">'+mEsc(o.do_id||'-')+'</b>'+
           '<br>Invoice: '+(o.invoice_no?('<b style="color:var(--green)">'+mEsc(o.invoice_no)+'</b>'):'<span style="color:var(--gold)">belum ditagih</span>')+'</div>')+
     '</div>';
@@ -5042,9 +5058,19 @@ async function ckoProses(i){
       alert('Tidak ada barang order ini yang cocok dengan daftar barang CK (sheet RECAP):\n• '+missing.join('\n• '));
       return;
     }
+    // Barang yang belakangan ini SUDAH pernah dikirim ke cabang yang sama.
+    // Dicegat di sini supaya tidak terbit surat jalan kedua untuk kiriman yang sama.
+    var warn=(r.recent||[]);
+    if(warn.length){
+      var detail=warn.map(function(x){
+        return '• '+x.name+' — '+x.sj.map(function(y){return fmtNum(y.qty)+' '+(x.unit||'')+' di '+y.sj_no+' ('+fmtDateShort(y.date)+')';}).join('; ');
+      }).join('\n');
+      if(!confirm('⚠️ Barang ini sudah pernah masuk surat jalan ke '+r.store_name+' belakangan ini:\n\n'+detail+
+                  '\n\nKalau barangnya memang sudah dikirim, JANGAN lanjut — arsipkan saja ordernya.\n\nTetap lanjut bikin surat jalan?')) return;
+    }
     SJ.rows=rows; SJ.editNo=null; SJ.saved=null;
     SJ._store=r.store_name; SJ._date=r.order.date||S.today; SJ._notes='';
-    SJ._po={order_id:r.order.order_id,store:r.order.store,missing:missing};
+    SJ._po={order_id:r.order.order_id,store:r.order.store,missing:missing,warn:warn};
     SJ.tab='form';
     navigateTo('surat-jalan');
     if(missing.length) setTimeout(function(){
@@ -5055,6 +5081,54 @@ async function ckoProses(i){
   finally{ busyDone('cko.open'); }
 }
 window.ckoProses=ckoProses;
+
+// ---------- Arsipkan order (tidak menyentuh sheet app toko) ----------
+var CKO_REASONS=['Sudah dikirim pakai SJ lain','Salah input','Dibatalkan toko','Lainnya'];
+
+function ckoArsipForm(i){
+  var o=CKO.list[i]; if(!o) return;
+  showPopup('Arsipkan Order',
+    '<div style="font-size:12.5px;line-height:1.7;margin-bottom:12px">'+
+      '<b>'+mEsc(o.order_id)+'</b> · '+mEsc(o.store)+'<br>'+
+      '<span style="color:var(--brown-soft)">Order disingkirkan dari daftar CK. Barisnya di app toko <b>tidak diubah</b> — tidak ada yang terhapus.</span></div>'+
+    '<div class="fg"><label>Alasan</label><select class="fi2" id="cko-ar-why">'+
+      CKO_REASONS.map(function(x){return '<option value="'+mEsc(x)+'">'+mEsc(x)+'</option>';}).join('')+
+    '</select></div>'+
+    '<div class="fg" style="margin-top:10px"><label>Catatan <span style="font-weight:400;color:var(--brown-soft)">(opsional)</span></label>'+
+      '<input class="fi2" id="cko-ar-note" maxlength="200" placeholder="mis. sudah dikirim 18 Nov pakai SJ/CK/2026-11/012"></div>'+
+    '<button class="save-btn" style="width:100%;margin-top:14px" id="cko-ar-go" onclick="ckoArsipGo('+i+')">🗄️ Arsipkan</button>'+
+    '<div id="cko-ar-msg" class="save-msg"></div>');
+}
+window.ckoArsipForm=ckoArsipForm;
+
+async function ckoArsipGo(i){
+  var o=CKO.list[i]; if(!o) return;
+  if(!busyGuard('cko.arsip')) return;
+  var btn=document.getElementById('cko-ar-go'), msg=document.getElementById('cko-ar-msg');
+  if(btn){btn.disabled=true;btn.textContent='Menyimpan...';}
+  try{
+    var r=await api({action:'archiveCKOrder',token:S.token,store:S.store,order_id:o.order_id,
+      reason:(document.getElementById('cko-ar-why')||{}).value||'',
+      note:(document.getElementById('cko-ar-note')||{}).value||''});
+    if(r.ok){ busyDone('cko.arsip'); closePopup(); ckoLoad(); return; }
+    if(msg){msg.textContent='❌ '+(r.error||'Gagal');msg.className='save-msg err';}
+  }catch(e){ if(msg){msg.textContent='❌ '+e.message;msg.className='save-msg err';} }
+  busyDone('cko.arsip');
+  if(btn){btn.disabled=false;btn.textContent='🗄️ Arsipkan';}
+}
+window.ckoArsipGo=ckoArsipGo;
+
+async function ckoUnarsip(i){
+  var o=CKO.list[i]; if(!o) return;
+  if(!confirm('Kembalikan '+o.order_id+' ke daftar Order Baru?')) return;
+  if(!busyGuard('cko.unarsip')) return;
+  try{
+    var r=await api({action:'unarchiveCKOrder',token:S.token,store:S.store,order_id:o.order_id});
+    if(!r.ok) alert('❌ '+(r.error||'Gagal')); else ckoLoad();
+  }catch(e){ alert('❌ '+e.message); }
+  busyDone('cko.unarsip');
+}
+window.ckoUnarsip=ckoUnarsip;
 
 
 </script>
