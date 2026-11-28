@@ -561,7 +561,7 @@ var NOTIF={count:0,nAppr:0,nDec:0,
   appr:{izin:[],overtime:[],clockfix:[]},
   dec:{izin:[],overtime:[],clockfix:[]}};
 
-function isApprover(){ return ['Kepala','PIC'].indexOf(S.user.role)>=0; }
+function isApprover(){ return ['Kepala','PIC','HR'].indexOf(S.user.role)>=0; }
 function isRequester(){ return ['Staff','PIC'].indexOf(S.user.role)>=0; }
 
 function setNotif(r){
@@ -605,7 +605,7 @@ function _apprParts(){
   if((a.clockfix||[]).length) parts.push(a.clockfix.length+' koreksi absen');
   return parts;
 }
-function _stageText(){ return S.user.role==='PIC'?'nunggu kamu cek (tahap 1)':'sudah lolos PIC, nunggu keputusanmu'; }
+function _stageText(){ return S.user.role==='PIC'?'nunggu keputusanmu':(S.user.role==='HR'?'dari PIC, nunggu keputusanmu':'sisa aturan lama, nunggu keputusanmu'); }
 
 // Popup sambutan Pofu — cuma muncul kalau memang ada notif.
 function greetNotif(){
@@ -828,6 +828,7 @@ var NAV_DEFS = {
     {id:'surat-jalan',ico:'📄',lbl:'Surat Jalan',sec:''},
     {id:'izin-approval',ico:'📝',lbl:'Persetujuan',sec:'Monitoring'},
     {id:'cek-absensi',ico:'🕐',lbl:'Cek Absensi',sec:''},
+    {id:'overtime-rekap',ico:'⏱️',lbl:'Cek Overtime',sec:''},
     {id:'wastage-view',ico:'🗑️',lbl:'Cek Wastage',sec:''},
   ],
   Owner:[
@@ -846,7 +847,8 @@ var NAV_DEFS = {
   ],
   HR:[
     {id:'dashboard',ico:'🏠',lbl:'Dashboard',sec:''},
-    {id:'cek-absensi',ico:'🕐',lbl:'Cek Absensi',sec:'HR'},
+    {id:'izin-approval',ico:'📝',lbl:'Persetujuan',sec:'HR'},
+    {id:'cek-absensi',ico:'🕐',lbl:'Cek Absensi',sec:''},
     {id:'overtime-rekap',ico:'⏱️',lbl:'Rekap Overtime',sec:''},
     {id:'payslip',ico:'🧾',lbl:'Generate Payslip',sec:''},
     {id:'payslip-history',ico:'📄',lbl:'Riwayat Payslip',sec:''},
@@ -2211,8 +2213,10 @@ async function renderIzinApproval(c){
       APPR_TAB=APPR.izin.length?'izin':APPR.overtime.length?'overtime':'clockfix';
     }
     var info = S.user.role==='PIC'
-      ? '<b>Tahap 1 — kamu yang cek duluan.</b> Kalau kamu setujui, pengajuan diteruskan ke <b>Kepala CK</b> untuk keputusan akhir. Kalau kamu tolak, langsung final ditolak.'
-      : '<b>Tahap 2 — keputusan akhir.</b> Yang tampil di sini hanya pengajuan yang sudah disetujui PIC (atau diajukan PIC sendiri).';
+      ? '<b>Kamu yang memutus.</b> Setuju atau tolak langsung <b>final</b> — tidak diteruskan ke siapa-siapa lagi.'
+      : S.user.role==='HR'
+      ? '<b>Pengajuan milik PIC.</b> PIC tidak boleh memutus pengajuannya sendiri, jadi HR yang memutus. Setuju atau tolak langsung <b>final</b>.'
+      : '<b>Sisa pengajuan dari aturan lama.</b> Pengajuan baru tidak masuk ke sini lagi (Staff → PIC, PIC → HR). Selesaikan yang tersisa di bawah ini.';
     c.innerHTML='<div style="font-size:12.5px;color:var(--brown-soft);background:var(--surface2);border-radius:8px;padding:9px 12px;margin-bottom:12px;line-height:1.55">'+info+' Penolakan wajib disertai alasan — alasan ini dibaca staff.</div>'+
       '<div id="appr-pills"></div><div id="appr-body"></div>';
     renderApprPills(); renderApprSection();
@@ -2276,16 +2280,16 @@ function renderApprSection(){
 }
 
 // Kolom tahap di tabel Persetujuan
-function apprOkLabel(){ return S.user.role==='PIC'?'✓ Setujui & Teruskan':'✓ Approve'; }
+function apprOkLabel(){ return '✓ Approve'; }
 // Pesan sukses sesuai tahap (r.stage dari backend)
 function apprOkMsg(r,finalText){ return (r&&r.stage==='kepala')?'✅ Diteruskan ke Kepala CK':finalText; }
 function apprStageLine(z){
-  if(S.user.role==='PIC') return '<b>Tahap:</b> 1 dari 2 — kalau disetujui, diteruskan ke Kepala CK<br>';
+  if(S.user.role==='PIC'||S.user.role==='HR') return '<b>Keputusan:</b> final — langsung berlaku<br>';
   return '<b>Dicek PIC:</b> '+(z.pic_by?('✓ disetujui '+mEsc(z.pic_by)):'— (diajukan PIC sendiri)')+'<br>';
 }
-function apprStageHead(){ return S.user.role==='PIC'?'Status':'Dicek PIC'; }
+function apprStageHead(){ return (S.user.role==='PIC'||S.user.role==='HR')?'Status':'Dicek PIC'; }
 function apprStageCell(z){
-  if(S.user.role==='PIC') return '<span class="izin-badge" style="background:#FEF6E8;color:var(--gold)">Tahap 1</span>';
+  if(S.user.role==='PIC'||S.user.role==='HR') return '<span class="izin-badge" style="background:#FEF6E8;color:var(--gold)">Menunggu</span>';
   return z.pic_by
     ? '<span style="font-size:12px;color:var(--green);font-weight:700">✓ '+mEsc(z.pic_by)+'</span>'
     : '<span style="font-size:12px;color:var(--brown-soft)">diajukan PIC</span>';
@@ -2542,6 +2546,7 @@ window.loadMyIzin=loadMyIzin;
 // Badge status keputusan (dipakai overtime & koreksi clock)
 function decisionBadge(st,reason){
   if(st==='Pending PIC') return '<span class="izin-badge" style="background:#FEF6E8;color:var(--gold)">⏳ Menunggu PIC</span>';
+  if(st==='Pending HR') return '<span class="izin-badge" style="background:#FEF6E8;color:var(--gold)">⏳ Menunggu HR</span>';
   if(st==='Pending Kepala'||st==='Pending') return '<span class="izin-badge" style="background:#FEF6E8;color:var(--gold)">⏳ Menunggu Kepala</span>';
   return st==='Rejected'?'<span class="izin-badge" style="background:#FFF0EE;color:var(--red)" title="'+String(reason||'').replace(/"/g,'')+'">✕ Ditolak</span>'
     :'<span class="izin-badge" style="background:#EEF7EE;color:var(--green)">✓ Disetujui</span>';
@@ -3341,9 +3346,20 @@ function caBlack(u,d){
 function showStaffDetail(u){ _CAdetailU=u; _CAedit=null; renderStaffDetail(); }
 window.showStaffDetail=showStaffDetail;
 
+// PIC boleh edit jam absensi anak buahnya (role Staff) — bukan dirinya sendiri,
+// bukan PIC lain, dan tanpa tombol hapus. Backend memeriksa aturan yang sama.
+function caPicCanEdit(u){
+  if(S.user.role!=='PIC') return false;
+  if(String(u||'').toLowerCase()===String(S.user.username||'').toLowerCase()) return false;
+  var m=_CA&&_CA.meta&&_CA.meta[String(u||'').toLowerCase()];
+  return !!(m&&m.role==='Staff');
+}
+
 function renderStaffDetail(){
   var u=_CAdetailU; if(!u||!_CA) return;
-  var canEdit=['Kepala','Owner','HR'].indexOf(S.user.role)>=0;
+  var isPic=S.user.role==='PIC';
+  var canDelete=['Kepala','Owner','HR'].indexOf(S.user.role)>=0;
+  var canEdit=canDelete||caPicCanEdit(u);
   var rows=_CA.dates.map(function(d){
     if(caBlack(u,d)) return '';   // di luar masa kerja → tidak ditampilkan
     var a=(_CA.byDate[d]||{})[u];
@@ -3355,7 +3371,8 @@ function renderStaffDetail(){
       ci='<input type="time" id="csd-ci" value="'+caHHMM(a?a.ci_time:'')+'" style="font-family:inherit;padding:5px;border:1.5px solid var(--line);border-radius:7px;width:96px">';
       co='<input type="time" id="csd-co" value="'+caHHMM(a?a.co_time:'')+'" style="font-family:inherit;padding:5px;border:1.5px solid var(--line);border-radius:7px;width:96px">';
       status='<span style="color:var(--brown-soft);font-size:11px">edit…</span>';
-      ctrl='<button class="ftab" style="padding:4px 9px" onclick="caSaveEdit(\''+d+'\')">Simpan</button> <button class="ftab" style="padding:4px 9px" onclick="caCancelEdit()">Batal</button>';
+      ctrl=(isPic?'<input id="csd-note" maxlength="200" placeholder="Alasan edit (wajib)" style="font-family:inherit;padding:5px;border:1.5px solid var(--line);border-radius:7px;width:150px;margin-bottom:4px"><br>':'')+
+        '<button class="ftab" style="padding:4px 9px" onclick="caSaveEdit(\''+d+'\')">Simpan</button> <button class="ftab" style="padding:4px 9px" onclick="caCancelEdit()">Batal</button>';
     } else if(z){
       ci='–'; co='–';
       status='<b style="color:'+izDef(z.jenis).col+'">'+izDef(z.jenis).tag+'</b>';
@@ -3363,7 +3380,8 @@ function renderStaffDetail(){
     } else if(a&&a.ci_time){
       ci=ciDisplay(a.ci_time)||'–'; co=a.co_time?fmtTime(a.co_time):'–';
       status=isLate(a.ci_time)?'<b class="telat">TELAT</b>':'<b style="color:var(--green)">V</b>';
-      ctrl=canEdit?('<button class="ftab" style="padding:4px 9px" onclick="caEditDay(\''+d+'\')">✏️</button> <button class="ftab" style="padding:4px 9px;color:var(--red)" onclick="caDeleteDay(\''+d+'\')">🗑️</button>'):'';
+      ctrl=canEdit?('<button class="ftab" style="padding:4px 9px" onclick="caEditDay(\''+d+'\')">✏️</button>'+
+        (canDelete?' <button class="ftab" style="padding:4px 9px;color:var(--red)" onclick="caDeleteDay(\''+d+'\')">🗑️</button>':'')):'';
     } else {
       ci='–'; co='–'; status='<span style="color:var(--brown-soft)">OFF</span>'; ctrl='';
     }
@@ -3371,7 +3389,13 @@ function renderStaffDetail(){
   }).join('');
   var head='<tr><th>Tgl</th><th>In</th><th>Out</th><th style="text-align:center">Status</th>'+(canEdit?'<th></th>':'')+'</tr>';
   var body='<div class="tbl-wrap" style="max-height:60vh;overflow:auto"><table class="tbl" style="width:100%;min-width:'+(canEdit?'470':'320')+'px"><thead>'+head+'</thead><tbody>'+rows+'</tbody></table></div>'+
-    (canEdit?'<div style="font-size:11px;color:var(--brown-soft);margin-top:8px;line-height:1.5">✏️ edit jam · 🗑️ hapus absen hari itu (jadi tak dihitung kerja). Izin SAKIT/UNPAID dikelola di menu Persetujuan.</div>':'');
+    (canEdit
+      ? (isPic
+        ? '<div style="font-size:11px;color:var(--brown-soft);margin-top:8px;line-height:1.5">✏️ edit jam masuk/pulang — wajib isi alasan, dan setiap perubahan tercatat (siapa, kapan, jam lama → jam baru). Izin dikelola di menu Persetujuan.</div>'
+        : '<div style="font-size:11px;color:var(--brown-soft);margin-top:8px;line-height:1.5">✏️ edit jam · 🗑️ hapus absen hari itu (jadi tak dihitung kerja). Izin SAKIT/UNPAID dikelola di menu Persetujuan.</div>')
+      : (isPic&&String(u).toLowerCase()===String(S.user.username).toLowerCase()
+        ? '<div style="font-size:11px;color:var(--brown-soft);margin-top:8px;line-height:1.5">Absensi sendiri tidak bisa diedit dari sini — ajukan koreksi lewat menu Absensi.</div>'
+        : ''));
   showPopup('Absensi — '+_CA.staffSet[u], body, true);
 }
 
@@ -3384,8 +3408,10 @@ async function caSaveEdit(d){
   var u=_CAdetailU;
   var ci=(document.getElementById('csd-ci')||{}).value||'';
   var co=(document.getElementById('csd-co')||{}).value||'';
+  var note=((document.getElementById('csd-note')||{}).value||'').trim();
+  if(S.user.role==='PIC'&&!note){ alert('Isi alasan edit dulu ya'); var n=document.getElementById('csd-note'); if(n) n.focus(); return; }
   try{
-    var r=await api({action:'editAbsensi',token:S.token,store:_CA.store,date:d,username:u,clock_in:ci,clock_out:co});
+    var r=await api({action:'editAbsensi',token:S.token,store:_CA.store,date:d,username:u,clock_in:ci,clock_out:co,note:note});
     if(!r.ok){ alert('❌ '+r.error); return; }
     await caReloadKeepDetail();
   }catch(e){ alert('❌ '+e.message); }
